@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Kelimece – Türkçe Wordle</title>
+<style>
+  :root {
+    --bg: #121214;
+    --fg: #f2f2f4;
+    --muted: #8a8a93;
+    --border: #3a3a40;
+    --border-filled: #6b6b74;
+    --key: #818189;
+    --key-fg: #fff;
+    --correct: #3f9a4a;
+    --present: #c9a227;
+    --absent: #3a3a3e;
+    --panel: #1d1d21;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #fafafa;
+      --fg: #1a1a1b;
+      --muted: #6b6b70;
+      --border: #d3d6da;
+      --border-filled: #878a8c;
+      --key: #d3d6da;
+      --key-fg: #1a1a1b;
+      --absent: #787c7e;
+      --panel: #ffffff;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  header {
+    width: 100%;
+    max-width: 520px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { margin: 0; font-size: 1.6rem; letter-spacing: .08em; font-weight: 800; }
+  header .group { display: flex; gap: 4px; }
+  .icon-btn {
+    background: none; border: none; color: var(--fg); cursor: pointer;
+    font-size: 1.25rem; width: 38px; height: 38px; border-radius: 8px;
+  }
+  .icon-btn:hover { background: var(--border); }
+  #mode {
+    font-size: .8rem; color: var(--muted); margin-top: 6px; min-height: 1.2em;
+  }
+  main {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    width: 100%; padding: 10px; min-height: 0;
+  }
+  #board {
+    display: grid; grid-template-rows: repeat(6, 1fr); gap: 5px;
+    width: min(330px, 85vw); aspect-ratio: 5 / 6; max-height: 100%;
+  }
+  .row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+  .row.shake { animation: shake .5s; }
+  .tile {
+    border: 2px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: clamp(1.4rem, 7vw, 2rem); font-weight: 700; text-transform: none;
+  }
+  .tile.filled { border-color: var(--border-filled); animation: pop .1s; }
+  .tile.flip { animation: flip .5s ease forwards; }
+  .tile.correct, .tile.present, .tile.absent { color: #fff; border-color: transparent; }
+  .tile.correct { background: var(--correct); }
+  .tile.present { background: var(--present); }
+  .tile.absent  { background: var(--absent); }
+  .tile.win { animation: bounce .5s; }
+  @keyframes pop { 50% { transform: scale(1.1); } }
+  @keyframes flip { 0% { transform: rotateX(0); } 50% { transform: rotateX(90deg); } 100% { transform: rotateX(0); } }
+  @keyframes shake { 10%,90% {transform: translateX(-2px);} 20%,80% {transform: translateX(4px);} 30%,50%,70% {transform: translateX(-6px);} 40%,60% {transform: translateX(6px);} }
+  @keyframes bounce { 0%,20% {transform: translateY(0);} 40% {transform: translateY(-24px);} 60% {transform: translateY(4px);} 80% {transform: translateY(-4px);} 100% {transform: translateY(0);} }
+
+  #keyboard { width: 100%; max-width: 520px; padding: 0 6px 10px; }
+  .krow { display: flex; justify-content: center; gap: 5px; margin-bottom: 7px; }
+  .key {
+    flex: 1; height: 56px; border: none; border-radius: 5px;
+    background: var(--key); color: var(--key-fg);
+    font-size: 1.05rem; font-weight: 700; cursor: pointer; padding: 0;
+    transition: background .2s;
+  }
+  .key.wide { flex: 1.6; font-size: .8rem; }
+  .key.correct { background: var(--correct); color: #fff; }
+  .key.present { background: var(--present); color: #fff; }
+  .key.absent  { background: var(--absent);  color: #fff; opacity: .85; }
+  .key:active { filter: brightness(.85); }
+
+  #toast {
+    position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: 6px; align-items: center; z-index: 30;
+    pointer-events: none;
+  }
+  .toast {
+    background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 6px;
+    font-weight: 700; font-size: .95rem; transition: opacity .3s;
+  }
+
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55);
+    display: none; align-items: center; justify-content: center; z-index: 20; padding: 16px;
+  }
+  .overlay.open { display: flex; }
+  .modal {
+    background: var(--panel); color: var(--fg); border-radius: 10px; padding: 22px;
+    width: 100%; max-width: 420px; max-height: 90vh; overflow: auto; position: relative;
+    box-shadow: 0 10px 40px rgba(0,0,0,.4);
+  }
+  .modal h2 { margin: 0 0 12px; font-size: 1.15rem; text-align: center; letter-spacing: .05em; }
+  .modal .close { position: absolute; top: 8px; right: 8px; }
+  .modal p, .modal li { line-height: 1.45; font-size: .95rem; }
+  .ex { display: flex; gap: 4px; margin: 10px 0 4px; }
+  .ex .tile { width: 38px; height: 38px; font-size: 1.2rem; }
+  .stats { display: flex; justify-content: space-around; text-align: center; margin-bottom: 14px; }
+  .stats .n { font-size: 1.8rem; font-weight: 700; }
+  .stats .l { font-size: .7rem; color: var(--muted); }
+  .dist { margin: 6px 0 14px; }
+  .dist .bar-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; font-size: .85rem; }
+  .dist .bar {
+    background: var(--absent); color: #fff; padding: 2px 6px; text-align: right;
+    font-weight: 700; min-width: 22px;
+  }
+  .dist .bar.hi { background: var(--correct); }
+  .answer { text-align: center; font-size: 1rem; margin: 4px 0 14px; }
+  .answer b { letter-spacing: .15em; font-size: 1.2rem; }
+  .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    border: none; border-radius: 6px; padding: 12px 18px; font-size: .95rem; font-weight: 700;
+    cursor: pointer; background: var(--correct); color: #fff;
+  }
+  .btn.alt { background: var(--key); color: var(--key-fg); }
+  .countdown { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 12px; }
+  a { color: var(--correct); }
+</style>
+</head>
+<body>
+<header>
+  <div class="group">
+    <button class="icon-btn" id="helpBtn" title="Nasıl oynanır?" aria-label="Nasıl oynanır">?</button>
+    <button class="icon-btn" id="newBtn" title="Serbest oyun: yeni kelime" aria-label="Yeni kelime">↻</button>
+  </div>
+  <h1>KELİMECE</h1>
+  <div class="group">
+    <button class="icon-btn" id="dailyBtn" title="Günün kelimesi" aria-label="Günün kelimesi">☀</button>
+    <button class="icon-btn" id="statsBtn" title="İstatistikler" aria-label="İstatistikler">▤</button>
+  </div>
+</header>
+<div id="mode"></div>
+<main><div id="board"></div></main>
+<div id="keyboard"></div>
+<div id="toast"></div>
+
+<div class="overlay" id="helpModal">
+  <div class="modal">
+    <button class="icon-btn close" data-close>✕</button>
+    <h2>NASIL OYNANIR?</h2>
+    <p>Gizli <b>5 harfli</b> Türkçe kelimeyi <b>6 denemede</b> bul.</p>
+    <p>Her tahmin geçerli bir kelime olmalı. Tahminden sonra kutuların rengi, harflerin kelimeye ne kadar yakın olduğunu gösterir.</p>
+    <div class="ex"><div class="tile correct">K</div><div class="tile">A</div><div class="tile">L</div><div class="tile">E</div><div class="tile">M</div></div>
+    <p><b>K</b> kelimede var ve doğru yerde.</p>
+    <div class="ex"><div class="tile">S</div><div class="tile present">I</div><div class="tile">C</div><div class="tile">A</div><div class="tile">K</div></div>
+    <p><b>I</b> kelimede var ama başka bir yerde.</p>
+    <div class="ex"><div class="tile">Ç</div><div class="tile">İ</div><div class="tile">Ç</div><div class="tile absent">E</div><div class="tile">K</div></div>
+    <p><b>E</b> kelimede hiç yok.</p>
+    <p><b>I / İ, O / Ö, U / Ü, C / Ç, S / Ş, G / Ğ</b> farklı harflerdir.</p>
+    <p>☀ günün kelimesi (herkes için aynı), ↻ ise sınırsız serbest oyun başlatır.</p>
+    <p style="color:var(--muted);font-size:.8rem">Kelime listesi: TDK Güncel Türkçe Sözlük tabanlı liste (mertemin/turkish-word-list) ve sık kullanılan kelimeler için OpenSubtitles frekans listesi (hermitdave/FrequencyWords).</p>
+  </div>
+</div>
+
+<div class="overlay" id="statsModal">
+  <div class="modal">
+    <button class="icon-btn close" data-close>✕</button>
+    <div id="resultBox"></div>
+    <h2>İSTATİSTİKLER</h2>
+    <div class="stats">
+      <div><div class="n" id="sPlayed">0</div><div class="l">Oynanan</div></div>
+      <div><div class="n" id="sWin">0</div><div class="l">Kazanma %</div></div>
+      <div><div class="n" id="sStreak">0</div><div class="l">Seri</div></div>
+      <div><div class="n" id="sMax">0</div><div class="l">En iyi seri</div></div>
+    </div>
+    <h2 style="font-size:.95rem">TAHMİN DAĞILIMI</h2>
+    <div class="dist" id="dist"></div>
+    <div class="actions" id="actions"></div>
+    <div class="countdown" id="countdown"></div>
+  </div>
+</div>
+
+<script>
+const ANSWERS = "değil hayır kadar tamam neden zaman nasıl sonra şimdi biraz güzel böyle çünkü artık başka belki doğru büyük demek fazla orada sorun gerek bütün hemen küçük bayan tabii kendi devam selam kimse yoksa bence olmak bugün olmaz lazım zaten onlar haydi ister çocuk etmek hepsi lanet karşı hazır fakat kadın diğer kabul tanrı yarın falan yapma yemek hafta oraya mutlu ondan yalan insan merak polis erkek haber olmuş akşam geçen sakin sanki karar sabah çabuk sence aptal yeter dünya neyse hangi ancak kolay dolar sahip bende bazen henüz cevap almak takip durum ciddi hızlı içeri gelen çıktı sakın yakın garip hayal araba rahat güçlü savaş verdi hayat hatta sende kesin bebek acaba silah gelir komik aynen zarar acele gizli evlat uygun tuhaf fikir gelin beyaz yaşlı çıkar belli şöyle hasta üzere tatlı sefer yemin keşke aşağı doğum kahve yavaş bakma hoşça frank erken sıcak bilgi mesaj nefes basit köpek gayet şarkı tıpkı vakit haklı dalga parti bilir sebep adına düşün temiz allah katil müzik kayıp sayın canlı saçma soğuk bağlı süper davet ölmüş kalan olası kavga şehir takım güneş orası yarım adama gurur ifade bölüm siyah yazık suçlu kalın resmi gider kitap satın sekiz altın konuş değer niçin deniz yaşam görev çeşit ortak aşırı güven sahte ahbap parça salak saygı kulak gitme seksi verme balık türlü peder dahil arama derin doğal üzgün albay kanıt yatak şeker şarap asker günde sever iptal bilim girdi daima çalış masum özgür kuzey zayıf madem yeşil memur şerif ileri güney bomba ölmek giriş metre çavuş beyin hedef seçim çıkan resim sınıf engel müdür hanım iyice bölge domuz düğün dokuz şükür ceset tamir birer karın hariç rapor kayıt pazar idare cesur bunca sinir yasal sizce barış ödeme filan baskı sonuç bizde çıkın sanat nazik yarar tavuk banka vahşi yüzde çıkış kredi madam kalma bunda tanık genel fikri düşük gerçi korku yerel örnek yoğun çiçek tarih utanç zorla sevgi tepki durma taksi yirmi huzur sokak eşlik iddia ödünç sezon eksik kağıt mısır şüphe yasak içmek atmak kalıp bıçak çıkma nokta tıbbi başta geniş tuzak kızıl prens sahne temel kalbi üzücü bozuk hakim sadık basın hafif sizde ekmek etmen video nakit banyo delik kirli şirin testi koyun pizza taraf buçuk hesap geçer bakış gelme vücut dönüş rahip ipucu dövüş yazar zenci talep temin günah oğlan bilet kırık hızla tatil aşkın sorum kural çözüm kibar teyze kadeh bravo takma çizgi meyve zafer minik madde demir hasar motor döner viski göğüs yılan alkol melek paket ısrar topla pasta açmak posta bakan kılıç aracı kanun roman alarm öğlen çekim sabit kaçak hukuk model gümüş metal rezil şişko aylık halka yarış radyo kumar sıfır saray mermi daire mezun barda duygu pembe yedek kanlı uzman satış tarif duvar ötürü anlam vergi böcek halen delil yüzük pilot temas darbe öteki direk üstün tutar çeker sınır çanta uyarı devre nişan tekne dosya çağrı robot kanka zehir panik kader kemik sapık alçak zorlu ilham şapka cüret lider görüş nadir boyun hapis maruz sorma evvel ahmak sesli sivil yanıt mösyö aktif sayfa saçlı porno yemiş şekli orman keser adres görgü terfi kalem duman eylül köprü virüs dönem kutlu yavru giren fakir kilit gücün taciz nehir bakım kaçış tahta düzen beden bahar inkar mason okuma teker savcı demin ihbar şahit geçiş yorum makul sağır espri liste keyif dayak biçim geçit yolcu girme çalar hitap aslan görme burun elden yayın dönme bekar bahis kulüp kabus stres yazın çelik papaz flört çorba sudan kanal kısım sapan yakıt içten sihir hüküm bulma hücre casus mezar elmas fiyat surat kaçık lakin vuruş çifte gölge onsuz koşun tokyo takas hatun bağış prova cadde arazi şayet salim yerli deney bahçe şeref şifre nisan kaçta alıcı keşif evren hayli gözlü proje mayıs eşsiz yetki şekil geçme antik kasım hissi bitki nöbet dikiş sahil masaj kuzen komşu birim ıslak seçme tıraş ucube saklı amber toplu layık hamle dövme poker sınav pamuk tüfek sözde duyar eroin tenis yüzme kuruş kopya havlu tavan ihlal kesik miras çekme rehin sefil ücret geyik evrak esrar evsiz kaplı çevre çörek ördek zalim vefat hisse vurma çamur itaat damla dilim yapay ceket bacak bolca kaset marka tanış işgal iblis şoför kaçma medya şahsi subay dilek havuz zarif ikram adeta tipik votka aktör buzlu maden tören teori tekme nabız kürek tutma beter fizik yaver gitar maske papel turta olgun milli ortam yüklü evcil metro belge mühim hindi süslü mesai boylu terör mekan sanal nakil kazan mafya roket gizem dünkü düzey imkan teyit sakat yaban sıçan kargo sosis doğan tabak iflas küfür diken nefis havai çorap koyma konuk rakip asılı isyan yağlı bedel penis işlem velet tünel kapak perde koyar kanat şubat soylu malum dolap tokat ahlak sebze final sinek buluş biber delta eyvah zemin amigo kablo tutku inanç öpmek sakız sığır soluk yanık acemi kaçar kesme bariz ihmal lazer dergi kızma sanma hokey tilki açlık kömür ejder sinsi göbek harap balon hücum yatma leziz uçmak kazık kolye tablo limon baron cümle karma organ kayak bilge süreç maddi kutup emlak aşama yudum sorgu denli köylü şafak zihin tuzlu azgın kukla moral sperm alkış kimya giysi bastı cihaz damar parka sıska çürük tümör fidye nakli litre anlık albüm değiş sivri yapım liman ispat sabır seyir moruk damat infaz diyet yazma harbi fayda drama masal ebedi mevzu nesil gülme istek ideal dönüm sanık ilkel çetin başlı bulut cahil ırkçı rakam kaşık soğan ıssız meğer halim işsiz ilahi sabun arıza ödlek rutin kurul ziyan önlem kasap opera yüzlü elbet sözlü hıyar durak salon yıkım ikili sayım ukala besin yığın dudak monte meşru kışın barut lokma çukur detay gönül şahin garaj esmer düğme serin zerre makas denge inmek torba serum vatan tüylü fişek keşiş buhar galip nihai yürek eylem çekiç deyim sıkma metin kemer sokma narin evrim tavır bütçe vekil çizik duble keyfi kurgu mekik yetim fener motel ender havuç tütün krema dalış mazur piliç reşit düşme çubuk konum acılı kumaş malik tayin bölük çakal gözde lamba enfes kıllı kılık gazoz ekran köfte sakal kucak rekor kazak yapış somut peşin hasat horoz bindi kalça beleş züppe tarım niyet çatal nesne ayyaş siper fırın bozma kurma davul tabut peruk tövbe melez hurda yakma gidiş bekçi çalma mayın üstat varış ergen enkaz öneri batıl hakem çizim keder keman çoklu çilek nüfus balta plaka kiraz dekan tuğla aylak erzak beton mizah gıcık zanlı üzmek kıyak ahşap enayi radar ceviz idrar cazip tango izole düşüş şahıs boyut titiz nemli etkin çaplı etraf esnek çuval kitle kadim kefil tesis klişe güreş dişçi pilav artış mimar ünite çoban turşu avans çadır bakır yenge üzeri borsa sonda itici kuduz sunum astım desen saman karlı omlet bağır gayri katlı tohum yönlü üreme rozet dümen özgün yulaf hamur mikro panda beyan porto kanca kuşku haham sergi zorba paten gübre helal kusur kabak villa firar kırma sürme kolej kaslı hippi uymak imdat firma satır ritim somon goril bitiş uğraş seans sirke bıyık vites uyuma kurye sidik kenar yelek kovan bavul bunak sütlü kısma aşina dişli fırça titan dönük kabuk sürüş hamam boğaz yüzey kesen karga ıslık disko telaş devir nahoş asmak joker sıkça flora anons susuz geliş akrep tabip katkı kütle giyme nikah kurum daimi cimri ölmez cephe aşmak kuşak şehit köpük halat gözcü bakir rahim düğüm kalım serçe kesim sarpa kafes örgüt tahıl acıma ilave afyon kubbe gövde kelle kıran kütük bagaj giyim değin bronz engin armut yenik bilek yahut birey yorma itham mühür plaza manga pasif bayat kabin açıcı rakun poşet kısmi kramp sprey duyma şilin kobra döngü talih pençe likör lütuf yazım ampul zihni topçu kollu ruhlu idrak denek yargı nutuk emici börek yatır vagon devri terli yarık lağım basma karış sürat sakar fıkra çokça düdük zirve reçel huylu şanlı israf kısır külot terim çorak klima satma iksir hüzün forma bölme raunt tarla üçgen düşes sepet alaka uçsuz arsız refah kahin tutam basar aksam siren odalı tabur murat biner hödük şişme lüzum korna varis palto gafil azılı kasık hadım haraç önlük kemal telif mesut lakap şayan cisim uysal atıcı katır cemre bücür takla kusma optik yaran iklim fosil kaide ajans tonik mahal kabil irade etnik terzi özlem baraj ithal uymaz yiğit şerit talim havan vakıf hekim asabi turbo kayın torun yosun taviz jilet cılız tozlu pompa iplik güveç metan vahim bloke miyav kadir aslen mevki revir hakan çizme ıslah tasma duruş veriş çakma dikey solak vakum ladin piyon kaşar ciğer donuk dökme kibir yamuk mumya allak zebra paslı koşma gazlı basil safra buzul kaygı kazma ramak sedye mobil kakao konut çarpı salsa tutum atlet kabir çakıl azize çerez idari gıcır taşra cinsi anket kapan tayfa ishal yayan küvet biçme rodeo topal talan badem bambu dışkı atlas salam vasat çözme damak bando öksüz sargı nezle yankı haşin idman yatay cemal edebi ezmek çevik kavun tetik arşiv simit çığır deşik lotus trans tabir yurdu gıpta açmaz çanak akıcı zırva yeşim pudra bitik pınar soyut doğma kayan sönük rütbe midye ithaf kayık kızak yalın sümük nüfuz ermiş selim yanma eklem yakut bizce erika valiz nonoş ezici aydın zulüm kurak aygır demet yokuş haçlı burcu ihraç umumi fuhuş mango sahra zurna deste köklü falcı ürkek çırak kıtır ballı martı komut galon salya bağın rejim ambar çimen rosto facia susam ayrım erdem ninni boklu heves yağar varil kirpi dizin dizim yüzer önder dürtü kahya batar tempo sevme ölçüm kupon sonar dönek gurup kobay anten sicil begüm tekin sıtma geçim divan ferah sapma kafir hasır dakik tarak marul zinde uygar sayma aygıt liret ruble azami rambo yarda mersi unvan tanıt eleme coşku denim yavan selen tıkır tanım çöküş dinar seviş nebze nasip cezai milis bilme kısık binme damga yumru yahni emmek saçık vezir sülük dolma ironi tomar katar guguk burma yağma leğen uyluk tepsi kılıf adsız bodur pagan kadro dekor arena çeşme topuk pıhtı yakin dikiz zımba".split(" ");
+const EXTRA = "aaron abacı abadi abalı abani abayı abaşo abbas abbey abbie abdal abdul abece abide abime abimi abine abini abisi abiye ablak ablam ablan abner abone about abraş abril abuli acaip aceze acibe acile acube acuze acıca acıdı acımı acını acısı acıya acıyı adada adadı adale adalı adami adams adamı adası adaya adayı addie adedi adele adese adice adina adini adios adler adolf adıma adımı adını aeryn afaki afazi affet afgan afife afili afişe afoni afsun after aftos again agami agent agnes agora agraf ahali ahcar ahenk ahfat ahize ahkam ahlaf ahlat ahmad ahmed ahmet ahraz ahval ahıra ahırı aidan aidat aiden aidim aigoo ailem ailen aimee aires aisha aitim aitti ajana ajanı ajite akabe akait akaju akala akane akbaş akdut akemi akide akira akkor akkuş aklan aklen aklık aklım aklın akmak akman akmaz akont akort akpas akran aksak aksan akson aksın aktar akvam akçıl akımı akışı akşın alaca alain alamo alana alanı alaya alayı alaza alden aldim aldin aldık aldım aldın alemi aleni alete aleti alevi aleyh alfie algın alice alize alkan alkil alkım allan allem allen allie allık almam alman almaz almaç almaş almış alnaç aloha alone alpha alsak alsam alsan alsın altes altin altlı altta altık altız alvin alyan alyon alımı amaca amacı amade amara aması amcam amcan amcık amele ameli amiri amorf amper ampir amudi amına anaca analı anane ananı anası andan andaç andie andre andık andır andız andıç anele anemi angel angie angus angut angın angıç anide anime anita anjin anlak anlar anlat anmak annem annen annie anson ansız antet antlı anton antre anyon anüri anına anını anısı anıtı anıyı apacı apaçi apiko aplik aport apotr apoşi apple april apsis aptın araca arada aradı araka aramı aranı arası araya arayı ardak arden ardıl ardıç argaç argon argus argın argıt ariel arife ariya ariza arjun arkaç arkoz arkıt armin armuz arnie aroma arpej arpçı artan artar arter artie artik artma arttı artçı artım artın arvin aryan arzum arzun arıcı arısı arızi arşın ashap ashby asher aside asidi asist askat asklı aslık asmış aspen aspur astar astat astik aston astor astın asude asuka asyön atadı atama atana atari atağa ataşe ateşe ateşi atfen athos atina atlar atmam atman atmaz atmık atmış atsam atsan atsın attan attık attım attın atılı atımı atına atını atışa atışı avara avare avdet avene avery avize avlak avlar avrat avret avunç avurt avına avını ayarı ayağa ayağı aydan aydır ayevi aygın ayine ayini aylar aylin aymak aymaz aynaz ayran ayraç ayrık ayrıl ayrıt ayrıç aysar aysız ayvan ayvaz ayyar ayyuk ayıcı ayımı ayını ayırt ayısı ayıya ayıyı azabı azade azalt azcık azdır azlık azmak azman azmış aznif azoik aztek azvay azını açana açgöz açmam açman açmış açsam açsan açsın açtık açtım açtın açval açısı açığa açığı ağaca ağacı ağcık ağlar ağmak ağnam ağraz ağrım ağrın ağyar ağzım ağzın ağılı ağına ağını aşari aşevi aşkla aşkta aşktı aşkım aşlık aşmış aştık aştım aştın aşure aşıcı aşılı aşısı aşıyı aşığı babam baban babaç babil bacon bacım badas badat badik badya badıç baget bahir bahri bahse bahsi baird bajor bakam bakar bakaç baker bakin bakla baksa baktı bakın bakıp balar balat balcı baldo balet baliğ balki balkı baloz balsy balya balım bambi bamya banak banal bandı banko banks banma banço barak baran barba barcı bardo barem baret barit barka barok barry barça barın basak basan basen baska basso basur basya basık basım basıp basış batak batan bates batik batkı batma baton battı batum batur batöz batık batın batış bauer bavcı bavlı bayma bayrı bayım bayır bazal bazan bazik bazit bazlı baççı bağan bağcı bağda bağiı bağla bağıl bağım bağıt başak başat başla başçı başım başın beach beale bears beast becca becer becet becky bedii bedik bedir bedük beher behey behre bekas bekle bekri bekçe belce belde belek belen belgi belik belim belit beliğ bella belle bello bemol benci benek bengi benim benin beniz benji benjy benle benli benny bense berat beril berri berry berta besle beste betik betim betsy bette betty beyim beyit beyle beyne beyni beyzi bezci bezek bezen bezgi bezik bezir bezme bezsi beğen beşer beşik beşiz beşli beşme beşon beşte biblo bicik bidar bidat bidon biggs bihuş bikes bikir bilal bilar bildi bilen bilin bilip biliş billy bilse bilye binde binek binen bingi bingo binin binip binit biniş birak biram biran birch birci birde birli birun bitap bitek biten biter bitey bitim bitip bitir bitli bitme bitti bitüm biyel bizar bizim biziz bizle bizon bizse biçem biçiş biçki bişek bişey bjorn black blade blair blake block blood bloom bloğu blues blunt bluth bobbi bobby bobin bocuk boden boduç bohem bohça boksa boksu bokun bolin bombe bones bongo bonus boone booth borak boran borat borca borcu borda bordo borik boris boruk bosch bosna botta botun boyar boyca boyda boyle boyna boynu boyoz boyum bozan bozar bozca bozdu bozum bozup boğak boğdu boğma boğuk boğum boşta boştu boşum brady brain brand brant branş brass braun break brent brett brian brice brick brien britt broad brock brody bronş brook bruce bruno bryan bryce bröve bubba bucak bucky budak buddy budun budur buffy bugsy bugun buhur buick buket bukle bulak bulan buldu bulgu bulls bulsa bulun bulup bulur bunch bundy bunla bunlu bunma bunny bunty bunun burak burda burgu burke burns burnu bursu buruk busan busun butch butik butlu buton butun buydu buyma buyot buysa buyuk buyum buyur buyuz buzcu buzda buzla buzun buğra buğur buğuz buşon byron böbür bölen bölüt bölüş bönce böğür büken bükme bükük büküm bükün büküç büküş büluğ bünye bürgü bürük bürüm bütan büten büvet büyün büyür büyüt büzgü büzme büzük büğet büğlü bıcıl bıdık bıkma bıktı bıkış bırak bızır bıçkı bıçık cabal cabot cabuk cacık caine caize caleb calip camcı camda camia camit camlı camsı camın camız canan candy canim canip canli canım canın carey carla carlo carly carlı carol carta casey cathy cause cayma cayır cayış cazcı cazlı cebel cebin cebir cebri cecil cedar cedel cedit cedre cehil cehre cehri celal celbe celbi celep celia celil celse ceman cemil cenah cenap cenin cenup cepte cepçi ceren cesar cesim cevaz cevir cevvi cezam cezan cezbe cezir cezri cezve chang chase cheng cheol cheon chevy chick chico chili ching chino chloe chong chris chuck chung cibin cibre cicik cicim cicoz cidal cidar cihan cihar cihat cihet cildi cilve cinai cinas cinci cindy cinli cipsi cirim cirit cisco civan civar cizye clair clara clare clark clary class claus cliff clint clive cloud clyde coast cobra cocuk cohen colby colin conan coney conor conta coral cordy corey corky corum cosby cosmo costa could court coşma craig crais crane crash crazy creed creek croft cross cubur cudam cuddy cukka cumba cunda cunku cunta curly curry cuşiş cylon cyril cyrus cübbe cücük cülus cünha cünkü cünun cünüp cüruf cürüm cüsse cıbıl cıcık cıdak cıvma cıvık cıvıl cızık dadaş daddy daily daisy dakka dalak dalan dalar dalaş daldı dalek dalgı dalia dallı dalma dalsı dalya dalın dalıp dalız damlı damon dance danni danny dansa dansı dante danım danız danış daraç daraş darby darca darcy darhk darla darth daryl dasit dasın datif davam davan davar davey david davis davut davya dayan daydı dayım dayın dayız dağar dağcı dağda dağlı dağın dağıt death debbe debil debra dedem deden dedik dedim dedin deeks deena defin defne defol degaj degil deist deizm dekar deler delgi delhi delia delip delko della delme demem demen demez demeç demiş demli dendi denen dener denet dengi denir denis denme denny denyo depar derbi derby derde derdi derek derim deriz derli derme derse dersi derun derya desek desem desin deuce devce devil devim devin devon deydi deyin deyip deyiz deyiş değdi değii değim değme deşme diana diane dibek dicky didar didik didon diego diger dikel dikeç dikim dikip dikit dikme dikse dikta dikte dikti dikçe dilci dilde dildo diler dilin diliş dille dilli dilme dilsi dimağ dinah dince dinci dinek dinen dingi dinin diniş dinle dinli dinme dipli dipte diren direy diril dirim diriğ dirty diski ditme dival divik divit divya diyar diyen diyez diyin diyip diyor dizek dizel dizem dizge dizgi diziş dizme dişil dişim dişin dobbs dobby dobra dodge dogma dogru dogum dokun dolak dolam dolan dolay dolaş doldu dolgu dolly dolum dolup doluş domur donam dondu donlu donma donna donny donra donup donut donör dooku doris dorse doruk dorum dosta dostu dover doygu doyle doyma doyum doyuş dozaj dozda dozer doğar doğaç doğdu doğup doğuş drago draje drake dream drill drive droid drone duacı dualı duane duanı duası dubai dubar ducky duffy dugan duhul dukat dulda duluk dumur dunne dural duran duraç durdu durgu durst duruk durun durup durur dusty dutch duvak duval duyan duydu duysa duyum duyun duyup duyuş duşak duşta dylan dyson döken döker döktü dökük dökül döküm dökün döküp dölek dölüt döndü dönel dönen döneç dönün dönüp dönüt dörde dördü dövdü döven döver döveç döviz dövüp döşek döşem döşlü dübel dübeş düden dügah dündü dünit dünün dünür dürme dürzü dürüm düvel düven düver düyek düyun düzce düzem düzeç düzgü düzme düçar düşen düşer düşey düşeş düşkü düşse düştü düşçü düşüp düşür düşüt dılak dığan dışık eagle earth ebcet ebeli ebleh ebola ecdat edalı eddie edene edeni edgar edici edinç edith edvar efdal efece efekt efkar eflak efrat efriz efsun efsus eglog egosu egzoz ehram ehven einar ekber ekibe ekibi ekici ekili ekler ekose eksen ekser eksin eksiz elcik elder eleji elena elgin elhak elias elifi elime elimi eline elini eliot elips elisa elise eliza ellen eller ellie ellik ellis elmek elmer elsie elton elvan elvis elyaf elzem elçek elçim emare emaye emcek emcik emery emeği emile emily emlik emmet emmeç emraz emret emrim emrin emsal emtia emval emzik encam endam eneme enine enlem ennis enron ensar enser ensiz entel enzim enöte eosen epeyi epope eppes erbap erbaş erbin ercik erden ergin erica erich eridi erime erinç erkan erkeç erkin erkli erlik ermek ermez ermin ernie ernst errol ersiz ervah erzel esami esans esasi esbak esbap eseme eseri esham esire esiri eskiz eslaf eslek esmek esnaf espas esrik essah ester estet esvap etene eteği etfal ethan ethel etine etini etken etler etlik etmem etmez etmiş etsek etsem etsen etsin etsiz etten ettik ettim ettin ettir etçik etçil evans evaze evcek evcik evden evdeş eveet every evgin evham evime evimi evine evini eviye evkaf evlek evlen evler evlik evrat evrik evsaf evsel evsin evvet eyfel eytam eyvan eyyam ezani ezber ezeli ezgin ezgiç ezinç eçhel eğlek eğlen eğmek eğmeç eğrez eğrim eşarp eşeği eşhas eşime eşimi eşine eşini eşkal eşkin eşlek eşlem eşler eşmek eşraf eşref eşyam faber fabio fagot fahiş fahri fahte fahur faili fairy faith faizi fakih fakül falco falez falls falso falya fanny fanta fanti fanus fanya farad faraş farba fargo faril fariğ farkı faruk faset fasih fasit faska faslı fason fasık fasıl fatih fatma fauna faust fayed fazer fazıl fecir fedai fehim fehva fekül felah felan felci felek fenci fendi fenik fenni fenol ferağ ferda ferde ferdi ferih ferik ferio ferli ferma fesat fesih fetha fetih fetiş fetva fetüs fevri feyiz fiber fidan fidel field fifre figan figür fiili fikre filar filet filin filiz filme filmi filoz filsi filum finch finiş fiona firak firez firik first fiske fisto fitch fitil fitin fitne fitre fitçi fişka fişli flack flama flash fleol fleur flint flori floyd flynn flöre fodla fodra fodul fokus foley folyo fonda fonem force forge formu foroz forsa forte forum foton franz frape fredo frene freni fresk freud freya freze frida frigo frisa fritz frodo frost fuarı fuaye fujer fular fulya funda furya fusco fülüs fünye füsun fütur füzen fıkıh fırka fırla fıtri fıtık fışkı gabby gabin gable gabro gabya gadir gafur gaile gaita gaius galat galen galiz gallo galop galoş galya gamba gamet gamlı gamma gamze gandi garak garaz garoz garry garth garza gasil gasıp gates gator gauss gavin gavot gavur gayda gayle gayrı gayur gayya gazal gazap gazel gazla gazve gazze gazın gaşiy geber gebeş gebre gecem gecen gedik gedme geeta geldi gelip gelse gemim gemin gemma gence genci geniz genom geoff geoit gerda geren gereç gergi geriz geriş germe gerry getir getto geven geviş gevme gevşe geyşa gezen gezer gezip geziş gezme geçek geçin geçip geçir geçse geçti geççe ghost gibbs giden gidin gidip gidon gilda giles gilly ginny giray girer girim girin girip girls girse gitse gitti giydi giyen giyer giyin giyip giyit giyiş gizil glase glass glenn globe glock glory gnays gocuk godoş gogol going golcü golem gollü gomez gonca gonna gonzo goose gopal goran gordo gotik gotta gould grace grado grady graff grand grant great green greer gregg grena greta greve grevi gribi griff grimm grizu grogi groot grosa gross group grove gruba grubu guano guatr gucci gudde guido gulaş gulet gupta gurme gusto gusül guzel göbel göbüt göcen göden gödeş gökte gökçe gölde gölek gölet gölük gölün gömdü gömme gömük gömün gömüt gömüş göncü gönen gönye gördü gören görse görüm görün görüp görür götlü götüm götün götür gövek gövel gövem göyme göyük gözer gözgü gözle gözüm gözün göçer göçme göçük göçüm göçüp göçüş göğem göğsü gübür gücük gücüm güdek güdük güdüm güfte gülcü güldü gülen güler güleç gülle güllü gülük gülüm gülün gülüp gülüt gülüş gümeç gümül günce gündü güneç günkü günle günlü günüm günün güpür güruh gütme güvez güzaf güzei güzey güzün güçiü güçle güçte güğüm gıdık gıdım gırla gıyap habbe habeş habib habip habis hacet hachi hacim hacir haciz hadar hadde hades hadii hadim hadis hafit hafız hagan hagen hahha haile haini haiti hakir hakkı hakla hakça halam halan halas halay halde halef halel halet haley halfa halil halin halis haliç halkı halta haltı haluk hamak hamal hamid hamil hamiş hamla hamse hamsi hamut hamza hamız hanay hancı handa hande hanek hanks hanna hanut hanzo hapaz happy hapse hapsi hapçı hapşu haram harar harbe harca hardy harem harfi harim harir haris harlı harry harta harıl harım harın hasan hasbi hasep haset hasis haspa hassa hasse hasut hasıl hasım hatam hatan hatch hatif hatim hatip hatmi hattı hatıl hatır havas haven havil havlı havra havut havva havya havza haybe hayda hayes hayfa hayir hayra hayta hayıf hayıt hayız hazan hazar hazcı hazel hazin hazir hazne hazık hazım haşat haşir haşiv haşiş haşıl haşır healy heart heath heavy hecin heder hedik heidi heinz helak helen helga helik helis helke hello helme helva hemde hempa hemze henri henry herek herif herik herke herod hertz herze hetty heybe heyet hezel hicap hicaz hiciv hicks hicri hidra higgs hikem hilaf hilal hilat hilda hildy hills hilye himen hindu hiper hisar hisli histi hitam hitan hizip hizli hiçim hiçte hiççi hobbs hobim hocam hocan hodan hodge hodri hogan hokka holly homer homie honda honey hoppa horne horon horse horst hoshi hotch hotel hotoz house hozan hoşaf hoştu hoşur huang hudut hulul hulus humar humma humor humus hurma hurra huruç husuf husul husus husye hutbe hutch hutut huyum hydra hyeok hyeon hyung höyük hükmi hükmü hülle hülya hüner hünsa hürle hürya hüsün hüzme hıdiv hıfız hımış hırbo hırka hırlı hırsı hısım hızar hızda hızma hızın hızır hışım hışır ibare ibate ibdai iblağ ibraz ibret ibrik ibzal icabı icadı icbar iclip icmal idadi idaho idama idame idamı iffet ifham iflah ifrat ifraz ifrağ ifrit ifsat iftar ihale ihata ihdas ihlas ihram ihraz ihsan ihsas ihtar ihvan ihzar ikame ikbal ikdam ikici ikide ikisi ikiye ikiyi ikizi ikmal ikrah ikrar ikraz ilaca ilacı ilahe ilanı ilbay ilenç ileti ilgeç ilgim ilgin ilhak ilhan iliği ilkah ilkin illet ilmek ilmik ilzam imajı imale imalı imame imbat imbik imece imleç imlik imren imroz imsak imzan incik incir inden india indik indim indin indir indis ineğe ineği infak ingin inine inişe inmem inmez inmiş insaf insin intak intan intaç inzal inşaa inşat ipeka ipham ipini ipler ipsiz ipçik iradi irene irfan irice irina irkme irkçı irmak irmik irsal irsen irşat isaac isale isini iskan islah islak isler isles islim islık ismen ismet ismim ismin isnat ispir ispit israr issız istem istif istim istop iteği itila itina itlaf itlik itmam itmek ittim ittin ittir ivedi ivesi ivmek iyisi iyiye iyiyi izabe izafe izafi izale izhar izimi izine izini izlek izlem izler iznim iznin izzet izzie içici içime içimi içine içini içkin içlem içler içlik içmem içmen içmez içmiş içrek içsek içsel içsem içsin içsiz içtik içtim içtin içyüz iğdiş iğfal iğlik işedi işeme işime işimi işine işini işkal işkil işlek işler işlev işlik işmar işmiş işret iştah işten işteş iştir işyar işığa işığı jabba jacko jacks jacky jacob jafar jaffa jaime jakob jamal james jamie janet janey janie janis janus japon jared jarse jason jeloz jemma jenna jenny jeong jerry jesse jessi jesus jeton jiang jikle jimbo jimmy jodie johan johns jokey jolie jolly jonah jonas jones jonny joong jordi jordy jorge josef josie joyce judah judas juice jules julia julie julio jumbo jutsu jüpon kaban kabza kabız kadem kadin kadit kadük kafam kafan kaffe kafur kagir kahil kahir kahpe kahır kaime kakaç kakma kakül kakım kakıç kakış kalak kalas kalay kalbe kalcı kaldi kaldı kalfa kalsa kalya kalık kalır kalıt kalıç kalış kamer kamet kamga kamil kampa kampı kamui kamus kamçı kamış kanan kanda kaniş kanji kanla kanma kanon kanto kanık kanım kanın kanış kaoru kaosa kapar kapat kapik kapma kappa kaptı kaput kapuz kapım kapın kapıp kapış karan karat karda karen karev kargı karha karim karin karla karne karni karnı karsi karst karta kartı karun karye karık karım kasem kasim kasis kasko kaskı kasma kasnı kasti kasıp kasır kasıt kathy katia katie katip katla katma katot katre katta kattı katya katık katıl katım katın kavaf kavak kaval kavas kavat kavil kavim kavis kavkı kavmi kavuk kavut kavuz kayar kayaç kaybı kayda kaydı kayip kayla kayma kayme kayra kayır kayış kayşa kazaz kazıl kazım kazın kazıp kaçan kaçlı kaçtı kaçın kaçıp kağan kağnı kaşan kaşif kaşlı keane keats kebap kebir kebze kedim kedin kefal kefek kefen kefir kefne kehle keiko keith kekeç kekik kekin kekre kelam kelek kelem kelep keler keleş kelik kelli kelly kelso kemha kemre kenan kendo kenef kenet kenji kenny kensi kente kenti kenya kenzi kepek kepez kepir kepme kepçe kerde kerem keres kerih kerim keriz kerki kerry kerte kerti kesat kesbi kesek kesel kesif kesip kesir kesit kesiş keske keski kesre kesti ketal keten keton ketum kevel kevin keyes keşen keşfe keşfi keşik keşki kiera kifaf kikla kiler kilim kiliz killi kilsi kilüs kimde kimdi kimim kimin kimiz kimle kimmy kimüs kinci kings kinik kinin kiniş kinli kirby kirde kireç kiriş kirve kisve kitin kitre kitty kizim kizin kizir kişot klanı klapa klara klaus klein klips klübe klübü knope kocam kocan kodes kodun kofra koful kokak kokan kokar koket kokla kokma kokot kokoz kokun kokuş kolaj kolan kolcu kolik kolit kolla kolon kolpo kolsu kolum kolun kolya kolza komar kombi komot komün konak konan kondu kongo konik konma konsa kontu konur kopal kopan kopar kopek kopil kopma kopoy koptu kopuk kopuz kopça koral korno korra korse korte koruk korun korur korza kosta kotan koton kotra kouga kovac kovar kovcu kovdu kovma kovuk kovuş koyak koyan koydu koyim koyul koyup koyut kozak koçak koçan koçma koçum koçun koğuş koşam koşan koşar koşaç koşin koştu koşuk koşul koşum koşup koşut krala kralı krank kravl kraça kremi kriko krize krizi kroki krome kroşe kubat kubur kucuk kudas kudüm kudüs kulaç kulis kulun kumcu kumda kumla kumlu kumru kumsu kumul kumun kumuç kunal kunda kunta kupes kuple kupür kuram kuran kurar kurca kurda kurdu kurna kuron kursa kursu kurun kurup kurut kurya kusan kustu kutan kutbu kutnu kutsa kutsi kutum kutur kuver kuvve kuvöz kuytu kuyum kuzay kuzin kuzum kuşet kuşum kuşun kuşçu kylie kyoko kyoto kyung köhne köken köksü kökçü kölem kölen kölük kömbe kömeç kömüş körpe körük körüm kösem kösnü kösçü kötek köycü köyde köyün köçek köşek kübik kücük küflü kükre külah külek külli küllü külte külçe kümes küncü künde künye küplü kürar kürdi kürit kürkü kürsü küskü küsme küspe küsuf küsur kütin kütlü kütör küşat küşne küşüm kıble kıdem kılan kılar kıldı kılgı kılma kılır kılış kımıl kımız kınlı kıpma kıpık kıpır kırar kırat kıray kıraç kırba kırca kırcı kırdı kırkı kırım kırın kırıp kısas kıska kıskı kısmı kıssa kısıt kısış kıtal kıtık kıvam kıvır kıyam kıyas kıygı kıyma kıyye kıyık kıyım kıyın kıyış kızan kızar kızda kızdı kızla kızım kızın kızış kıçlı kıçım kıçın kışla kışır lacey laden lades lafzi lafçı lafım lafın lafız lagar lagün lahey lahit lahos lahut lahza laila laird lakoz lakçı lamar lamel lance lando lange lanie lanka lanse larda largo larla larry larva ların laski lasse lasta latif latin latte laura lavaj lavaş lavon lavta lavuk layla lazar lazim lazut laçka laçın lağıv leary ledün leeds leela leena legal lehim lehçe leigh leila lemis lemon lenfa lenin lenny lento leona leone lepra lerde lerin lerle leroy lerze letty levha levye leydi leyla leyli lezar leçek liang libas libby liboş libre libya lifli ligde light liken likit liler lilly limbo limit linda lindy linet linin linus lipit lipom lirik lisan livar livia liyan liyim lizol lizzy lizöz lloyd lobos lobut locke lodge lodos logan logos lojik lokal lokum lonca londo longa longo lopez lopur lordu loren lorna lorne lorta lotte louie louis loşça lucas lucia lucie lucky luffy luigi luisa lukas lular lundy lupin lupus luyum lydia lyman lynch lynne lyons lökoz löpür lüfer lügat lügol lümen lünet lüpçü lütfu lıkır lılar lıyım lığlı maada maaşı mabat mabel mabet mabut macar macun maddy mader madge madik madun maeby mafiş magda magic magma magri mahfe mahfi mahir mahra mahur mahut mahya mahıv maile maine major majör makak makam makat maket makro maksi makta maktu makus malak malaz malca malen malia malta malul malya malım malın mambo mamul mamur mamut manas manat manav manca manda mandy manej manen mania manik manny manti manto mantı maple mapus maral maraz march marco marcy marda mardi marek marge margo maria marie marin mario maris mariz marke marki marko marks marla marlo maron marry marsh marta marti marty maruf marya marşı masam masan masat masha masif masnu mastı masun masör masöz matah matbu matem mateo matiz matla matty matuf matuh maude maura maury maval mavis maviş mavna mavra mayer mayna mazak mazot maçta maçtı maçım maçın maşer maşuk mccoy mcgee mckay meade mebde mebiz mebni mebus mecal mecaz mecmu mecra medar medet media medih medüz meeks meera meful megan mehaz mehdi mehel mehil mehle mekke melal melas melce meles meleş melik melon melul melun memat memba memnu memul menfa menfi menus menşe meral meram merci mercy merek meres meret merle merry meryl mesel mesen mesih mesmu mesul metbu metil metis metni metot mevdu mevla mevta mevut mevzi meyal meyan meyer meyil meyus mezat mezon mezra mezru mezür meşbu meşin meşum miami micah micky midem miden midge midir mikap mikey mikoz milan milat milel miles miley milim mills milly milos mimik mimli mindy minör mirai mirat miraç mirim mirza misak misal misel misha misil misin misis misli missy misty mitch mitil mitos mitoz miyar miyaz miydi miyim miyiz miyom miyop mizan mizaç miçel modem modül moher moira molas molla molly moloz monat monet money mongo montu monty moody moore moose moran moray moren morga moron morse morto morty mosby moses motif mouch mount mouse mouth mozak moğol muare mucip mucir mucit mucuk mucur mudil mudur mufla muhal muhat muhik muhil muhip muhit mujik mukim mukni mukus mulaj mumcu mumlu munch munis muris murph musap music muska muson musun musır mutaf mutat muydu muylu muyum muyuz muzip muzlu muzsu muzır muşta muştu muşum myers myung möble mübah müfit müftü mühre mührü müjde mülga mülke mülki mülkü mümas mümin münih münşi mürai mürit mürur müsün müydü müyüm müyüz müziç müşir mıcır mıdır mıgri mıgır mıhlı mırra mısra mısın mıydı mıyım mıyız mışıl naber nabzı nacak nacho nadan nadas nadia nadim nadya nafia nafiz nafta nahak nahif nahiv nahır naina nakde nakdi nakip nakıs nakız nakış nalan nalça nalın namaz namlu namlı namus nanay nance nancy nanik naomi nasil nasir nasıi nasıp nasır natsu natuk natür natır navid nazal nazar nazil nazir nazlı nazım nazır naçar naçiz nağme naşir ndaki ndeki nebat necat necip nedbe nedim nedir neela nefer nefha nefir nefiy nefsi nefti nehiy nehre nehri neill nekes nekre neler nelle nelly nepal nerde nesep nesih nesim nesin nesir nesiç nesli nessa never nevir neyde neydi neyim neyin neyiz neyle neyçe nezif nezih nezir neşet neşir nicel nicki nicky niels nifak nigel night nihan nikap nikel nikki niles nimet ninem ninen ninja ninki nipel nisai nisap nispi nitel nitro niyaz nizam nobel noble nodul noeli nohut nokra nolan noldu norma north notam noter notla notre notta notun noumi novak nucky nukut numen nunla nurlu nöron nüans nükte nükul nüsha nüzul nınki nısıf obama oberj obruk ocağı ocean ocuma odacı odada odama odamı odana odanı odasi odası odaya odayı odağı odeon odesa odsuz ofise ofisi oflaz ofris ofset ogden oglum ojeli okapi oklar okluk oksit oktan oktav okudu okula okulu okume olalı olana olanı olaya olayı olcak olduk oldum oldun oleik olein olive ollie olmam olman olmus olsak olsam olsan olsen olson olsun oluru oluşu olçum omaha ombra omega omuza omzum onama onayı onbeş onbir ongen ongun oniki oniks onluk onmak ontik onuda onuru oosit oprah oralı oranı orayı orcik ordan ordum orfoz orgcu orhan orion orkit orlon orson ortay ortaç ortiz ortoz osaka oscar oskar osman otacı otama otele oteli otist otizm otlak otlar otluk otsul otsuz otçul ovalı ovmak ovmaç oyacı oyala oyalı oydaş oylar oylum oymak oymuş oynak oynar oynat oynaş oyumu oyuna oyunu ozmos ozuga ozzie oğlak oğlum oğlun pablo pabuç pacey paddy padok pafta pahal paige palan palas palaz palet pampa panel paolo papak paraf param paran paris parke parks parkı parpa parsa party parya pasaj pasak pasha pasör patak patch patel patik patsy patti patty paula paulo paund paunt pavel payan payda payen payet paylı payne payım payın pazen paçal paçoz paşam pearl pedal pedro peggy pekin pekte pekçe pelin pelit pelte pelür pelüş penes pengö penny pense penye pepsi percy peren perez perki perma permi peron perry perva pesek pesüs petek peter petey petra peyda peyke peçiç peşli piggy pigme pikaj pikap piket pilar pilli pinel pines pinky pinot pinti piper pipet pippa pirit pisik pisin piste pisti piton piyan piyaz piyes piçin pişek pişik pişim pişir pişme pişti place plaja plajı plana planı plase plati plato platt plağı pluto plöra point polar polat polen polip polka polly pomat ponje ponza pooja poole popom popon poppy popçu porte postu potas potin potts potuk potur pound poyra prada prafa pratt prese press price pride prime print prius priya pruva pryce puanı pufla pulcu pullu puluç pumba punto pusat puset puslu pusma pöçük pünez püren pürüz püskü püsür pütür pırpı pırtı pırıl pısma rabbi rabıt racon radde radha radio radon rafit rafta rafya ragbi rahle rahne rahul raina rajiv raket rakik rakit rakor rakım ralli ralph ramen ramon ramos rampa randa randy range ranza raoul rapçi rasat raspa rasıt ratıp raund raven rayiç rayna razor reade reaya rebap recep recim redif reece reese refik refüj regan regis reich reily reina reisi rekat rekiz remel remil remiz rende renee renge rengi renny resen resif resme resul retro revak revan revaç reviş reybi reyes reyon reşme rhett rhoda rhode rical ricam ricat ricky rider ridge rigby riggs right riker riley rimel ringa ringe ringo riske riski ritmi river riyal rizzo robby robin robyn rocco rocky rodaj roddy roger rogue rohan rohit rolcü rollo rolls rolüm rolün romeo ronny ronon roper rosen rosie rossi rotil rotor rouge round rover royal royce rubai ruben rubin rufus rugan rugby ruhen ruhla ruhum ruhun rujlu rulet rumba rumuz runik russo rusty rusya rusça ryder rygel röfle rögar rötar rötuş rüesa rükün rüküş rüsum rüsup rüsva rüyam rüyan rüyet rızık saate saati saban saber sabrı sabuh sabuk sabur sabık sacit sadak sadet sadie sadik sadme sadır safer safha safir safça sagar sagol sahaf sahan sahih sahre sahur saika saint sakaf sakak sakil sakim sakit sakla sakso saksı sakıt salah salat salaş salcı saldı salem salep salgı salih salik salip salla sally sallı salma saloz salpa salta salto salvo salça salık salın samar samba samet samir sammy samsa samur samut sanan sancı sands sandy sandı sanem sangı sanju sanlı sanrı sansa santa santi santo sanıp sanır sapak sapkı sapla saplı sapış sarah sarak saran sarar sarat saraç sardı sarge sarig sarih sarin sarma sarpi sarık sarıl sarım sarın sarıp sarış sasha satan satar saten sathi satin satir sattı satıh satım satıp sauna savak savan savas savat savca savla savma savoy savun sayan sayar sayaç sayha sayid sayin sayrı sayıp sayış sazak sazan sazcı sazlı saçak saçan saçım saçın saçış sağcı sağda sağla sağma sağol sağrı sağım sağın scoob scott sears sebat sebil secde sedan sedef sedir seema sefih sefir segah seher sehim sehiv sehpa seiji sekel sekiş sekme sekse sekte selef selek selis selma selva semah semai seman semen semer semih semiz senek senet senim senin senir senit senle sense sente seong seoul sepek sepya serak serap serdi seren serge serim seriş serme servi sesim sesin sesle sesçi seter setik setir setre sette seung sevap sevda sevdi seven sevim sevin sevip seyek seyin seyis seyit sezar sezgi seziş sezme seçal seçen seçer seçik seçin seçip seçiş seçki seçti shake shana shane shang sharp shaun shell sheng shifu shiki shiro shiva shore shrek siber sicak sicim sifin sifon sigar sigma sihri sikik sikim sikin sikip sikiş sikke sikti silaj silas sildi siler silgi silik silin silip silis siliş silki sille silme silva simdi simge simms simon simya sinan sinde singh sinik sinin siniz siniş sinle sinme sinüs sipsi sirer sirki sirmo siroz sirto sisin sisko sisli sissy sitem sitil siyak siyam siyek siyer siyme sizin sizle sizse siğil skaar skala sking skoru skype slade slayt sloan small smash smith smoyl snake snoop sofia sofie sofra softa soguk sokan sokar soket sokka sokra soktu sokum sokun sokup sokur sokuş solar solcu solda solis solma soluş somak somun somya sonat sonia sonik sonja sonla sonlu sonny sonum sonun sonya soran sorar sordu soren sorit sorry sorti sorup soslu sound south soyan soydu soyka soyle soyma soyun soyup soyuş space spazm speed spice spike spock spora sporu stack stacy stand stant stark starr stars start state statü steel stein steno stent steph stern steve stili still stilo sting stone storm story streç strip stroh suare subra subye sucuk sucul sudak sufle sugar sukut sulak sular sully sulta suluk sumak sunak sunan sunar sundu sungu sunil sunma sunny sunta sunun sunuz sunuş suoku supap super suret susak susan susar sushi susie susku susma susta sustu susun susuş suudi suvat suyla suyuk suyum suyun suzie suçla suçum suçun sybil sykes sylar sökel söker sökme sökük sökül söküm sökün söküp söküş sölom söndü sönen sönme sönüm söven sövgü sövme sövüş söyle sözce sözcü sözel sözüm sözün söğüt söğüş sübek sübut sübye sücut süfli süiti sükse sükun sükut süluk sülün sülüs sümek sümen süngü sünme sürdü sürek sürem süren sürer sürfe sürgü sürre sürse sürur sürüm sürün sürüp süsen süsme sütle sütre sütsü sütun sütçü sütün süven süyek süyüm süzek süzgü süzme süzük sıfat sıhhi sıhri sıkan sıkar sıktı sıkım sıkın sıkıp sıkıt sımak sınai sında sındı sınma sınık sının sınız sıram sıran sırat sırlı sırma sırra sırrı sırta sırtı sırça sırık sırım sıvık sıyga sıygı sızak sızan sızdı sızma sızıp sızış sıçma sıçra sıçtı sıçıp sığar sığla sığma sığın taban tabla tabya tacil tacir tadat tadil tadım tadın tafra tafta tahin tahoe tahra tahtı taiga takan takar takat takim takke takoz taksa takti taktı takva takıl takın takıp talak talaz talaş talia talik talil talip tally talyn tamah tamda tamik tamim tammy tampa tandy tanem tanen tanga tania tanin tankı tanri tanya tanır tapan tapir tapma tapon tapış taraz taraş taret tarik tariz tarot tartı tarzı tarık tasar tasdi tasha tasni tasım tatar tatli tatma tatum tavaf tavcı tavik tavla tavlı tavrı tavus tayga tayip tayım tayın tayız tazim tazip taziz taçlı taşak taşan taşla taşlı taşma taşsı taştı taşçı taşıl taşım taşın taşır taşıt teali teati tebaa teber tecil tecim tedai teddy tedip tefek tehir teizm tekel tekil tekir tekit tekke tekli tekst tekçi telef telek telem teles telin telis telli telsi telve temek tenge tenha tenim tenin tenli tenor tente tenya tepem tepik tepir tepiş tepke tepme tepti teras terbi terek teres terki terme terra terri terry tersi tesir tesit tesla tesri tessa teste tetir tevdi tevek tevil tevki tevsi tevzi teybi teyel teyla tezat tezce tezek tezli teğet teşci teşne teşri teşyi thane thank their there these thing think thorn those three tibet tifüs tiger tikel tilly times timmy timüs tiner tipim tipin tipki tipli tipte tiraj tiran tirat tirit tiriz tirle tirsi tirşe titus tobey tobin today tokaç token toklu tokuz tokuş tolga tomak tomas tommy tonaj tonda toner tonga tonla tonoz tonya topak topar topaz topaç topik topum topun topur toput topuz torak torik torna tortu torum tostu tosun total totem toyca toycu toyga tozan trace tracy trafo trake tranş trask trata trene treni trent triad trias trick triko trina tripp trish troll tromp trudy trump trust truth truva tröst tubbs tudor tufan tugay tukyu tulip tully tulsa tuluk tulum tulup tuman tumba tunik tunus turaç turba turda turfa turna turne turno turun tutak tutan tutaç tuttu tutuk tutun tutup tutuş tutya tuval tuvok tuyuğ tuzcu tuzla tuzsu tuğcu tuğlu tuğra tvist tvrip tyler tyson törel törpü tözel tükür tümce tümel tümen tümür tünek tünme tüplü tüpçü türap türbe türde türel türev türkü türüm türün tüten tütme tütsü tüvit tüyme tüzel tüzük tıbba tıbbı tıfıl tıkaç tıkla tıkma tıkım tıkız tımar tınaz tınma tıpta tıpış tırak tırık tırıl tırıs ucuna ucunu ucuza uknum ulama ulema ultra ulufe uluma ulusa ulusu umacı umdum ummak umman umuda umudu union unluk unsur urgan usame usanç usare uskur ussal ustam usulü uther utmak uyari uydum uydur uykum uykun uyruk uyudu uyumu uyuya uzadı uzama uzaya uzayı uzağa uzlet uzluk uçarı uçağa uçağı uçkun uçkur uçman uçmaz uçmuş uçtan uçtum uçtun uçucu uçuşa uçuşu uğrak uğrar uğrun uşağı uşkun uşşak vacip vader vahit vahiy vakar vakfe vakfı vakte vakti vakur vakıa valda valla valör vance vanya vapur varak varan varda vardi vardı vargı varit varma varmı varoş varsa varta varya varım varıp varır varız vasıf vasıl vatka vatoz vazıh vaşak vebal vecih veciz vedia vegan vegas vehim velev velma velur velut venus venüs verde verem veren verev verim verin verip verir verit verna verse vezin vezne veçhe vicki vicky vigla vijay vince vinci vinny viola viper viraj viral viran visal vista vitir viyak viyol vizon vizör vişne vodka vogel vogue vokal volan volta volvo vonoz voyvo vukuf vulva vuran vuraç vurdu vurgu vuruk vurun vurup vurur vusul vuzuh vürut vüsat vıcık yabgu yafta yahey yahya yahşi yakan yakar yaktı yakım yakıp yakış yalak yalaz yalpa yalpı yalım yalız yamak yaman yamaç yamçı yanak yanal yanan yanar yanay yancı yanda yandı yangı yanki yanlı yansı yanım yanın yanıp yanış yapak yapan yapar yapsa yapti yaptı yapık yapın yapıp yapıt yarak yaram yarat yaraş yaren yarga yarim yarin yarka yarma yarıp yasli yaslı yasma yassı yatan yatar yates yatsı yattı yatuk yatçı yatık yatım yatın yatıp yatış yavas yavsı yavuz yayar yaygı yayla yaylı yayma yayık yayım yayış yazan yazdı yazgı yazıp yazıt yazış yağan yağcı yağda yağdı yağla yağır yağız yağış yaşar yaşiı yaşta yaşça yaşım yaşın yaşıt yedik yedim yedin yediz yedme yegah yegan yekta yekun yeleç yelin yelli yelme yelve yemci yemem yemen yemez yendi yenen yener yengi yenip yenir yenli yenme yeong yerde yerdi yerey yergi yerim yerin yeriz yerle yerme yerse yesek yesem yesin yeten yetik yetiş yetke yetme yetti yevmi yeygi yezit yeğen yeğin yeğni yirik yitik yitim yitip yitme yivli yiyen yiyim yiyin yiyip yiyiş yiyor yobaz yokmu yoktu yokum yokuz yokçu yolak yolda yoldu yolla yollu yolma yoluk yolum yolun yonca yonga yonma yontu yordu yorga yortu yosma young yufka yukaç yular yumak yumma yumuk yunak yunan yunma yunus yurda yusuf yutak yutar yutma yuttu yutum yuuki yuvak yuvam yuvar yuvgu yönde yörük yükle yükçü yüküm yükün yülgü yülük yünlü yürük yürür yüsrü yüzen yüzle yüzüm yüzün yüzüp yüzüş yıkan yıkar yıkma yıktı yıkık yıkıl yıkıp yıkış yılda yıldı yılgı yılki yılkı yılma yılık yılım yılın yırık yığma yığış zaafı zabit zabıt zahir zahit zamir zamlı zamme zanka zarcı zarfı zarsı zarta zağar zağcı zağlı zeban zebun zecir zecri zefir zehap zehra zehri zekat zeker zelda zelil zelve zenne zerde zeval zevat zevce zevke zevki zeyil zeyna zhaan zhang zheng zhong zifaf zifin zifir zifos ziggy zigon zigot zihaf zikir zilli zimmi zirai zloti zombi zorca zorda zordu zorgu zorro zuhur zübde zühul zükam zülal zülüf zümre zürih zürra züyuf zıbın zıhlı zımni zıpka zıpla zıpır zırhı zıttı zıvır çakar çaker çakra çaktı çakım çakın çakır çakış çalak çalan çaldı çalgı çalkı çaltı çalık çalım çalın çalıp çamat çamça çancı çandı çapak çapar çapla çapma çapta çapul çaput çarem çaren çarka çarkı çarık çarşı çasar çatak çatkı çatma çattı çatık çatış çavlı çavma çavun çayan çaycı çaylı çayın çayır çağda çağla çağma çağın çağır çaşıt çebiç çecik çedik çehre çekek çekel çekem çeken çekik çekil çekin çekip çekiş çekti çekül çelek çelen çelgi çelim çello çelme çemen çemiç çemiş çemçe çenek çenem çenen çenet çengi çepel çeper çepez çepin çerge çerçi çevir çevri çeyiz çeçen çeşni çifti çikti çilli çimek çimme çince çinko çinli çipil çiriş çiroz çitar çiten çitin çitme çivit çizdi çizen çizer çizge çizin çizip çiziş çiğde çiğin çiğit çiğne çişik çişim çokal çokta çokçu çolak çolpa çoluk çomak çomar çopra çopur çorlu çotra çotuk çoğul çoğun çulcu çulha çupra çuşka çökek çökel çöken çöker çökme çöktü çökük çöküm çökün çöküp çölde çölün çömez çömme çömçe çöplü çöpte çöpçü çöpün çörkü çörtü çöven çözdü çözen çözer çözgü çözük çözün çözüp çözüş çöğme çöğür çükür çünki çıban çıdam çıfıt çıkak çıkra çıksa çıkık çıkıp çıkıt çınar çıngı çıpır çırağ çırpı çıtak çıtır çıvma çıyan öbürü öcünü ödedi ödevi ödüle ödülü ödümü ödünü öfken öldük öldüm öldün öldür öleli ölene ölgün ölmem ölmen ölsem ölsen ölsün ölçek ölçer ölçme ölçün ölçüt ölçüş ölüme ölümü ölüsü ölüye ölüyü ömrüm ömrün öncel öncül önden öneme önemi öneze önler önsel önüme önümü önüne önünü öptüm öptün örcin öreke örgen örgün örmek örtme örtük örtün örtüş örücü örülü ötede ötesi öteye ötmek ötücü övmek övücü övünç özdek özden özdeş özeme özeni özenç özerk özeti özgül özlük öznel özrün özsel özüne özünü öğrek öğren öğret üdeba üfleç ülfet ülger ülkem ülken ülser ümera ümidi ümmet ümran ündeş ünlem ünsüz ünvan ününü ürdün üremi ürkme ürküş üryan ürüme ürünü üsera üsküf üslup üssün üstad üstel üsten üstlü üstte üstüm ütmek ütücü ütülü üyesi üzdüm üzlük üzümü üzünç üçgül üçler üçlük üçtaş üçten üçünü üğrüm üşenç üşmek üşüme ıhmak ılgar ılgım ılgın ıltar ılıca ılıma ından ırama ırgat ırkın ırmak ıskat ıstar ısısı ısıyı ıtlak ıtrah ızgın ızrar ığrıp ışkın ıştır ışıma ışını ışığa ışığı şaban şaful şahap şahne şahım şaibe şaire şakak şakul şalak şaman şamar şamil şansa şansı şaplı şapçı şarjı şarki şarpi şartı şaryo şataf şatır şavul şayak şayia şayka şaşaa şaşma şebek şedde şedit şefik şefim şefin şefle şehla şehre şehri şekel şekle şekva şelek şemse şemsi şepit şeran şerha şerik şerir şetim şeyde şeydi şeyim şeyin şeyle şeyse şeysi şifon şiiri şikar şilem şilep şilte şimal şinik şişek şişti şokta şopar şoset şoson şovda şoven şovum şovun şuara şudur şunca şunda şunun şurda şurup şuydu şöför şölen şömiz şümul şınav şıpka şırak".split(" ");
+const VALID = new Set([...ANSWERS, ...EXTRA]);
+
+const ROWS = 6, COLS = 5;
+const TR_UP = s => s.toLocaleUpperCase("tr-TR");
+const TR_LO = s => s.toLocaleLowerCase("tr-TR");
+const LETTERS = "abcçdefgğhıijklmnoöprsştuüvyz";
+const KEYS = [
+  ["e","r","t","y","u","ı","o","p","ğ","ü"],
+  ["a","s","d","f","g","h","j","k","l","ş","i"],
+  ["ENTER","z","c","v","b","n","m","ö","ç","DEL"],
+];
+
+// ---------- storage (always guarded) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+// ---------- daily word ----------
+const EPOCH = new Date(2025, 0, 1);
+function dayNumber(d = new Date()) {
+  const a = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const b = Date.UTC(EPOCH.getFullYear(), EPOCH.getMonth(), EPOCH.getDate());
+  return Math.floor((a - b) / 86400000);
+}
+function dailyWord(n) {
+  // deterministic pseudo-shuffle so consecutive days aren't alphabetical neighbours
+  return ANSWERS[(n * 7919 + 104729) % ANSWERS.length];
+}
+
+// ---------- state ----------
+let state;      // {mode, day, answer, guesses:[], over, won}
+let current = "";
+let busy = false;
+
+function newState(mode) {
+  if (mode === "daily") {
+    const day = dayNumber();
+    return { mode, day, answer: dailyWord(day), guesses: [], over: false, won: false };
+  }
+  let w;
+  do { w = ANSWERS[Math.floor(Math.random() * ANSWERS.length)]; } while (state && w === state.answer);
+  return { mode, answer: w, guesses: [], over: false, won: false };
+}
+function save() { store.set(state.mode === "daily" ? "kelimece-daily" : "kelimece-free", state); }
+
+function loadMode(mode) {
+  if (mode === "daily") {
+    const s = store.get("kelimece-daily", null);
+    state = (s && s.day === dayNumber()) ? s : newState("daily");
+  } else {
+    const s = store.get("kelimece-free", null);
+    state = (s && !s.over) ? s : newState("free");
+  }
+  store.set("kelimece-mode", mode);
+  current = "";
+  save();
+  render();
+  if (state.over) setTimeout(() => openStats(), 400);
+}
+
+// ---------- scoring ----------
+function score(guess, answer) {
+  const res = Array(COLS).fill("absent");
+  const left = {};
+  for (let i = 0; i < COLS; i++) {
+    if (guess[i] === answer[i]) res[i] = "correct";
+    else left[answer[i]] = (left[answer[i]] || 0) + 1;
+  }
+  for (let i = 0; i < COLS; i++) {
+    if (res[i] !== "correct" && left[guess[i]] > 0) { res[i] = "present"; left[guess[i]]--; }
+  }
+  return res;
+}
+
+// ---------- rendering ----------
+const boardEl = document.getElementById("board");
+const kbEl = document.getElementById("keyboard");
+
+function buildBoard() {
+  boardEl.innerHTML = "";
+  for (let r = 0; r < ROWS; r++) {
+    const row = document.createElement("div");
+    row.className = "row";
+    for (let c = 0; c < COLS; c++) {
+      const t = document.createElement("div");
+      t.className = "tile";
+      row.appendChild(t);
+    }
+    boardEl.appendChild(row);
+  }
+}
+function buildKeyboard() {
+  kbEl.innerHTML = "";
+  for (const r of KEYS) {
+    const row = document.createElement("div");
+    row.className = "krow";
+    for (const k of r) {
+      const b = document.createElement("button");
+      b.className = "key" + (k.length > 1 ? " wide" : "");
+      b.dataset.key = k;
+      b.textContent = k === "ENTER" ? "GİR" : k === "DEL" ? "⌫" : TR_UP(k);
+      b.addEventListener("click", () => { handleKey(k); b.blur(); });
+      row.appendChild(b);
+    }
+    kbEl.appendChild(row);
+  }
+}
+function render() {
+  document.getElementById("mode").textContent =
+    state.mode === "daily" ? `Günün kelimesi · #${state.day + 1}` : "Serbest oyun";
+  const rows = boardEl.children;
+  for (let r = 0; r < ROWS; r++) {
+    const g = state.guesses[r];
+    const word = g ? g : (r === state.guesses.length ? current : "");
+    const res = g ? score(g, state.answer) : null;
+    for (let c = 0; c < COLS; c++) {
+      const t = rows[r].children[c];
+      t.textContent = word[c] ? TR_UP(word[c]) : "";
+      t.className = "tile" + (word[c] ? " filled" : "") + (res ? " " + res[c] : "");
+    }
+  }
+  paintKeyboard();
+}
+function paintKeyboard() {
+  const rank = { absent: 1, present: 2, correct: 3 };
+  const best = {};
+  for (const g of state.guesses) {
+    score(g, state.answer).forEach((r, i) => {
+      if (!best[g[i]] || rank[r] > rank[best[g[i]]]) best[g[i]] = r;
+    });
+  }
+  kbEl.querySelectorAll(".key").forEach(b => {
+    const k = b.dataset.key;
+    b.className = "key" + (k.length > 1 ? " wide" : "") + (best[k] ? " " + best[k] : "");
+  });
+}
+
+function toast(msg, ms = 1400) {
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = msg;
+  document.getElementById("toast").appendChild(t);
+  if (ms) setTimeout(() => { t.style.opacity = 0; setTimeout(() => t.remove(), 300); }, ms);
+}
+function shake() {
+  const row = boardEl.children[state.guesses.length];
+  row.classList.remove("shake"); void row.offsetWidth; row.classList.add("shake");
+}
+
+// ---------- input ----------
+function handleKey(k) {
+  if (busy || state.over) return;
+  if (k === "ENTER") return submit();
+  if (k === "DEL") { current = current.slice(0, -1); return renderCurrent(); }
+  if (current.length < COLS && LETTERS.includes(k)) { current += k; renderCurrent(); }
+}
+function renderCurrent() {
+  const row = boardEl.children[state.guesses.length];
+  for (let c = 0; c < COLS; c++) {
+    const t = row.children[c];
+    const ch = current[c];
+    t.textContent = ch ? TR_UP(ch) : "";
+    t.className = "tile" + (ch ? " filled" : "");
+  }
+}
+
+function submit() {
+  if (current.length < COLS) { shake(); return toast("Yeterli harf yok"); }
+  if (!VALID.has(current)) { shake(); return toast("Kelime listede yok"); }
+  const guess = current;
+  const res = score(guess, state.answer);
+  const rowIdx = state.guesses.length;
+  const row = boardEl.children[rowIdx];
+  busy = true;
+  [...row.children].forEach((t, i) => {
+    setTimeout(() => {
+      t.classList.add("flip");
+      setTimeout(() => t.classList.add(res[i]), 250);
+    }, i * 280);
+  });
+  state.guesses.push(guess);
+  current = "";
+  const won = guess === state.answer;
+  const lost = !won && state.guesses.length === ROWS;
+  if (won || lost) { state.over = true; state.won = won; recordStats(won, state.guesses.length); }
+  save();
+
+  setTimeout(() => {
+    busy = false;
+    paintKeyboard();
+    if (won) {
+      const msgs = ["Dâhice!", "Muhteşem!", "Harika!", "Çok iyi!", "Güzel!", "Kıl payı!"];
+      toast(msgs[rowIdx], 1800);
+      [...row.children].forEach((t, i) => setTimeout(() => t.classList.add("win"), i * 90));
+      setTimeout(openStats, 2000);
+    } else if (lost) {
+      toast(TR_UP(state.answer), 2500);
+      setTimeout(openStats, 2200);
+    }
+  }, COLS * 280 + 250);
+}
+
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector(".overlay.open")) {
+    if (e.key === "Escape") closeModals();
+    return;
+  }
+  if (e.key === "Enter") { e.preventDefault(); handleKey("ENTER"); }
+  else if (e.key === "Backspace") handleKey("DEL");
+  else if (e.key.length === 1) {
+    // "I" typed with shift on a US keyboard maps to "ı" — that is the Turkish convention.
+    const k = TR_LO(e.key);
+    if (LETTERS.includes(k)) handleKey(k);
+  }
+});
+
+// ---------- stats ----------
+function getStats() {
+  return store.get("kelimece-stats", { played: 0, wins: 0, streak: 0, max: 0, dist: [0,0,0,0,0,0], lastDay: null });
+}
+function recordStats(won, n) {
+  const s = getStats();
+  s.played++;
+  if (won) { s.wins++; s.dist[n - 1]++; }
+  if (state.mode === "daily") {
+    if (won) {
+      s.streak = (s.lastDay === state.day - 1) ? s.streak + 1 : 1;
+      s.lastDay = state.day;
+    } else { s.streak = 0; s.lastDay = null; }
+    s.max = Math.max(s.max, s.streak);
+  }
+  store.set("kelimece-stats", s);
+}
+
+function shareText() {
+  const map = { correct: "🟩", present: "🟨", absent: "⬛" };
+  const head = state.mode === "daily"
+    ? `Kelimece #${state.day + 1} ${state.won ? state.guesses.length : "X"}/6`
+    : `Kelimece (serbest) ${state.won ? state.guesses.length : "X"}/6`;
+  const grid = state.guesses.map(g => score(g, state.answer).map(r => map[r]).join("")).join("\n");
+  return head + "\n\n" + grid;
+}
+
+let timer;
+function openStats() {
+  const s = getStats();
+  document.getElementById("sPlayed").textContent = s.played;
+  document.getElementById("sWin").textContent = s.played ? Math.round(100 * s.wins / s.played) : 0;
+  document.getElementById("sStreak").textContent = s.streak;
+  document.getElementById("sMax").textContent = s.max;
+  const max = Math.max(1, ...s.dist);
+  const highlight = state.over && state.won ? state.guesses.length - 1 : -1;
+  document.getElementById("dist").innerHTML = s.dist.map((v, i) =>
+    `<div class="bar-row"><span>${i + 1}</span><div class="bar${i === highlight ? " hi" : ""}" style="width:${Math.max(7, 100 * v / max)}%">${v}</div></div>`
+  ).join("");
+
+  const rb = document.getElementById("resultBox");
+  rb.innerHTML = state.over
+    ? `<div class="answer">${state.won ? "Tebrikler! 🎉" : "Olmadı bu sefer."}<br>Kelime: <b>${TR_UP(state.answer)}</b></div>`
+    : "";
+
+  const actions = document.getElementById("actions");
+  actions.innerHTML = "";
+  if (state.over) {
+    const share = document.createElement("button");
+    share.className = "btn"; share.textContent = "Paylaş";
+    share.onclick = async () => {
+      const text = shareText();
+      try { await navigator.clipboard.writeText(text); toast("Sonuç kopyalandı"); }
+      catch { prompt("Kopyala:", text); }
+    };
+    actions.appendChild(share);
+  }
+  const fresh = document.createElement("button");
+  fresh.className = "btn alt"; fresh.textContent = "Serbest oyna";
+  fresh.onclick = () => { closeModals(); startFree(); };
+  actions.appendChild(fresh);
+
+  clearInterval(timer);
+  const cd = document.getElementById("countdown");
+  const tick = () => {
+    const now = new Date(), next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const diff = Math.max(0, next - now);
+    const h = String(Math.floor(diff / 3600000)).padStart(2, "0");
+    const m = String(Math.floor(diff / 60000) % 60).padStart(2, "0");
+    const sec = String(Math.floor(diff / 1000) % 60).padStart(2, "0");
+    cd.textContent = `Yeni günün kelimesine: ${h}:${m}:${sec}`;
+  };
+  tick(); timer = setInterval(tick, 1000);
+  document.getElementById("statsModal").classList.add("open");
+}
+function closeModals() {
+  document.querySelectorAll(".overlay").forEach(o => o.classList.remove("open"));
+  clearInterval(timer);
+}
+function startFree() {
+  state = newState("free");
+  store.set("kelimece-mode", "free");
+  current = "";
+  save(); render();
+  toast("Yeni kelime!");
+}
+
+document.querySelectorAll(".overlay").forEach(o => o.addEventListener("click", e => {
+  if (e.target === o || e.target.hasAttribute("data-close")) closeModals();
+}));
+document.getElementById("helpBtn").onclick = e => { e.currentTarget.blur(); document.getElementById("helpModal").classList.add("open"); };
+document.getElementById("statsBtn").onclick = e => { e.currentTarget.blur(); openStats(); };
+document.getElementById("newBtn").onclick = e => {
+  e.currentTarget.blur();
+  if (state.mode === "free" && state.guesses.length && !state.over && !confirm("Bu oyunu bırakıp yeni kelimeye geçilsin mi?")) return;
+  startFree();
+};
+document.getElementById("dailyBtn").onclick = e => { e.currentTarget.blur(); loadMode("daily"); };
+
+// ---------- boot ----------
+buildBoard();
+buildKeyboard();
+loadMode(store.get("kelimece-mode", "daily"));
+if (!store.get("kelimece-seen-help", false)) {
+  store.set("kelimece-seen-help", true);
+  document.getElementById("helpModal").classList.add("open");
+}
+</script>
+</body>
+</html>
